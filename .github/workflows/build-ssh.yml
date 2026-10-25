@@ -1,0 +1,159 @@
+name: Build SSH
+
+on:
+  push:
+    branches: [main, "[0-9]+.[0-9]+.x"]
+  pull_request:
+    branches: [main, "[0-9]+.[0-9]+.x"]
+
+permissions:
+  contents: read
+
+concurrency:
+  # Each commit gets its own group. In a shared group, the next push cancels a waiting run, and that
+  # commit gets no CI.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  NODE_VERSION: 26.7.0
+  ZIG_VERSION: 0.16.0
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [blacksmith-12vcpu-macos-15, blacksmith-8vcpu-ubuntu-2404]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Restore native host bottle
+        id: bottle
+        uses: ./.github/actions/restore-native-host-bottle
+        with:
+          zig-version: ${{ env.ZIG_VERSION }}
+
+      # The native ABI check in packages/core/scripts/build.ts needs Zig even when a cache skips the Zig build.
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          cache-key: build-ssh
+
+      - name: Build core
+        run: bun scripts/native-bottle.ts package --hit "${{ steps.bottle.outputs.cache-hit }}" --zig "${{ env.ZIG_VERSION }}" --skip-symbols --lib
+
+      - name: Build framework declarations
+        run: |
+          cd packages/react
+          bun run build
+          cd ../solid
+          bun run build
+
+      - name: Build
+        run: |
+          cd packages/ssh
+          bun run build
+
+      - name: Typecheck
+        run: |
+          cd packages/ssh
+          bun run typecheck
+
+      - name: Enable Linux core dumps
+        if: runner.os == 'Linux'
+        uses: ./.github/actions/enable-linux-coredumps
+
+      - name: Run tests
+        run: |
+          if [ "$(uname -s)" = Linux ]; then ulimit -c unlimited; fi
+          cd packages/ssh
+          bun run test
+
+      - name: Upload Linux core dumps
+        if: failure() && runner.os == 'Linux'
+        uses: ./.github/actions/upload-linux-coredumps
+        with:
+          name: crash-dumps-ssh-${{ matrix.os }}-${{ github.run_attempt }}
+
+  packed-consumer:
+    name: Packed Node Consumer
+    runs-on: blacksmith-8vcpu-ubuntu-2404
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Restore native host bottle
+        id: bottle
+        uses: ./.github/actions/restore-native-host-bottle
+        with:
+          zig-version: ${{ env.ZIG_VERSION }}
+
+      # The native ABI check in packages/core/scripts/build.ts needs Zig even when a cache skips the Zig build.
+      - name: Setup Zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          cache-key: build-ssh-packed
+
+      - name: Build core
+        run: bun scripts/native-bottle.ts package --hit "${{ steps.bottle.outputs.cache-hit }}" --zig "${{ env.ZIG_VERSION }}" --skip-symbols --lib
+
+      - name: Build SSH
+        working-directory: packages/ssh
+        run: bun run build
+
+      - name: Test packed distribution
+        working-directory: packages/ssh
+        run: bun run test:dist
+
+  # Gate job for branch protection
+  build-complete:
+    name: SSH - Build and Test
+    needs: [test, packed-consumer]
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    if: always()
+    steps:
+      - name: Check test results
+        run: |
+          if [ "${{ needs.test.result }}" != "success" ]; then
+            echo "Tests failed"
+            exit 1
+          fi
+          if [ "${{ needs.packed-consumer.result }}" != "success" ]; then
+            echo "Packed consumer failed"
+            exit 1
+          fi
+          echo "All tests passed"
