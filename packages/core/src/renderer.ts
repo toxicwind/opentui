@@ -1103,6 +1103,7 @@ export class CliRenderer extends EventEmitter implements RenderContext {
   private clearOnShutdown: boolean = true
   private _suspendedMouseEnabled: boolean = false
   private _previousControlState: RendererControlState = RendererControlState.IDLE
+  private _rawModeForced: boolean = false
   private capturedRenderable?: Renderable
   private pressedRenderable?: Renderable
   private lastOverRenderableNum: number = 0
@@ -3430,11 +3431,17 @@ export class CliRenderer extends EventEmitter implements RenderContext {
   }
 
   private stdinListener: (chunk: Buffer | string | Uint8Array) => void = ((chunk: Buffer | string | Uint8Array) => {
-    const data = Buffer.isBuffer(chunk)
-      ? chunk
-      : chunk instanceof Uint8Array
-        ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-        : Buffer.from(String(chunk))
+    let data: Buffer
+    try {
+      data = Buffer.isBuffer(chunk)
+        ? chunk
+        : chunk instanceof Uint8Array
+          ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+          : Buffer.from(String(chunk))
+    } catch (error) {
+      this.handleStdinParserFailure(error)
+      return
+    }
     if (!this.stdinParser) return
 
     if (this.stdinLogPath) {
@@ -3735,6 +3742,12 @@ export class CliRenderer extends EventEmitter implements RenderContext {
     try {
       if (typeof this.stdin.setRawMode === "function") {
         this.stdin.setRawMode(true)
+        this._rawModeForced = true
+      } else if (this.stdin.isTTY === undefined && process.platform !== "win32") {
+        // Bun reports stdin.isTTY === undefined in non-tty contexts; attempt raw mode
+        // anyway so keystrokes are not line-buffered / dropped.
+        ;(this.stdin as NodeJS.ReadStream & { setRawMode?: (mode: boolean) => void }).setRawMode?.(true)
+        this._rawModeForced = true
       }
     } catch (rawError) {
       if (process.env.NODE_ENV !== "production") {
@@ -4995,6 +5008,14 @@ export class CliRenderer extends EventEmitter implements RenderContext {
     this.stdout.write = this.realStdoutWrite
 
     const discardInput = this._terminalIsSetup && this._controlState !== RendererControlState.EXPLICIT_SUSPENDED
+    if (this._rawModeForced && this.stdin.setRawMode) {
+      try {
+        this.stdin.setRawMode(false)
+        this._rawModeForced = false
+      } catch {
+        // best-effort restore
+      }
+    }
     if (discardInput) {
       const bufferedInput = this.stdin.readableLength
       if (bufferedInput > 0) this.stdin.read(bufferedInput)
