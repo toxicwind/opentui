@@ -3429,8 +3429,12 @@ export class CliRenderer extends EventEmitter implements RenderContext {
     return tracked
   }
 
-  private stdinListener: (chunk: Buffer | string) => void = ((chunk: Buffer | string) => {
-    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+  private stdinListener: (chunk: Buffer | string | Uint8Array) => void = ((chunk: Buffer | string | Uint8Array) => {
+    const data = Buffer.isBuffer(chunk)
+      ? chunk
+      : chunk instanceof Uint8Array
+        ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+        : Buffer.from(String(chunk))
     if (!this.stdinParser) return
 
     if (this.stdinLogPath) {
@@ -3728,12 +3732,22 @@ export class CliRenderer extends EventEmitter implements RenderContext {
     this.addInputHandler(this.focusHandler)
     this.addInputHandler(this.themeModeHandler)
 
-    if (this.stdin.setRawMode) {
-      this.stdin.setRawMode(true)
+    try {
+      if (typeof this.stdin.setRawMode === "function") {
+        this.stdin.setRawMode(true)
+      }
+    } catch (rawError) {
+      if (process.env.NODE_ENV !== "production") {
+        console.warn("[opentui] failed to setRawMode on stdin:", rawError)
+      }
     }
 
     this.stdin.on("data", this.stdinListener)
-    this.stdin.resume()
+    try {
+      if (typeof this.stdin.resume === "function") {
+        this.stdin.resume()
+      }
+    } catch {}
     this.startTerminalKeepAlive()
   }
 
