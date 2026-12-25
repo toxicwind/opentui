@@ -372,7 +372,7 @@ const contentExamples: ContentExample[] = [
 -    "port": 3000,
 -    "host": "localhost"
 +    "port": 8080,
-+    "host": "0.0.0.0",
++    "host": "127.0.0.1",
 +    "ssl": true,
 +    "timeout": 30000
    },

@@ -202,7 +202,7 @@ async function context(version: string, from = previousVersion(version)): Promis
     "  Under each section, write one bullet per change. Do not add other headings.",
     "- When a change needs more than a bullet, such as a new capability, a behavior change, or a migration, explain it",
     "  in an introduction before the first section, as the Go release notes do: a paragraph or a few for each such",
-    "  change, with a short code example where it helps. Do not restate its bullet: give the reason, the use, or the",
+    "  change, with a short code example where it helps. Do not rpens its bullet: give the reason, the use, or the",
     "  steps to move. Do not use headings in the introduction. A release with only small changes has no introduction.",
     "- Keep each bullet to one or two sentences, also for a change that the introduction explains: documentation pages",
     "  list the bullets of their changes.",

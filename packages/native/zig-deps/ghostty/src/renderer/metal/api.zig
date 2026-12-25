@@ -289,7 +289,7 @@ pub const MTLPixelFormat = enum(c_ulong) {
     x24_stencil8 = 262,
 };
 
-/// https://developer.apple.com/documentation/metal/mtlpurgeablestate?language=objc
+/// https://developer.apple.com/documentation/metal/mtlpurgeablpens?language=objc
 pub const MTLPurgeableState = enum(c_ulong) {
     keep_current = 1,
     non_volatile = 2,

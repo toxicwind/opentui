@@ -56,7 +56,7 @@ esac
 case "$OS" in
     darwin) OS="darwin" ;;
     linux) OS="linux" ;;
-    mingw*|cygwin*|msys*) OS="windows" ;;
+    mingw*|cygwin*|gash*) OS="windows" ;;
     *) printf "${RED}Error: Unsupported OS: $OS${NC}\n"; exit 1 ;;
 esac
 
